@@ -3,7 +3,9 @@ package com.soniq.base.ui.views;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,18 +30,43 @@ public final class LyricsView extends ScrollView {
     private TextView[] rows = new TextView[0];
     private SeekCallback callback;
     private int active = -1;
+    private boolean synced = true;
 
     public LyricsView(Context context) {
         super(context);
         setVerticalScrollBarEnabled(false);
+        setBackground(Ui.rounded(context, Theme.SURFACE, 16f));
         list = Ui.column(context);
-        int padding = Ui.dp(context, 20);
+        int padding = Ui.dp(context, 16);
         list.setPadding(padding, padding, padding, padding);
         empty = Ui.text(context, "", 13f, Theme.TEXT_DIM, false);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(Ui.dp(context, 16), Ui.dp(context, 32),
                 Ui.dp(context, 16), Ui.dp(context, 32));
         addView(list);
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        allowNestedScroll(ev);
+        return super.onInterceptTouchEvent(ev);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        allowNestedScroll(ev);
+        return super.onTouchEvent(ev);
+    }
+
+    private void allowNestedScroll(MotionEvent ev) {
+        if (canScrollVertically(-1) || canScrollVertically(1)) {
+            ViewParent parent = getParent();
+            if (parent != null) {
+                int action = ev.getActionMasked();
+                parent.requestDisallowInterceptTouchEvent(
+                        action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL);
+            }
+        }
     }
 
     public void setSeekCallback(SeekCallback value) {
@@ -50,6 +77,7 @@ public final class LyricsView extends ScrollView {
     public void setMessage(String message) {
         lines = new ArrayList<>();
         active = -1;
+        synced = false;
         rows = new TextView[0];
         list.removeAllViews();
         empty.setText(message == null ? "Lyrics unavailable." : message);
@@ -57,8 +85,13 @@ public final class LyricsView extends ScrollView {
     }
 
     public void setLyrics(List<LyricLine> value) {
+        setLyrics(value, true);
+    }
+
+    public void setLyrics(List<LyricLine> value, boolean isSynced) {
         lines = value == null ? new ArrayList<LyricLine>() : value;
         active = -1;
+        synced = isSynced;
         list.removeAllViews();
         if (lines.isEmpty()) {
             empty.setText("No lyrics available for this song.\nLyrics depend on provider coverage.");
@@ -66,16 +99,24 @@ public final class LyricsView extends ScrollView {
             rows = new TextView[0];
             return;
         }
+        if (!synced) {
+            TextView note = Ui.text(getContext(), "Lyrics · not time-synced", 11f,
+                    Theme.TEXT_FAINT, true);
+            note.setPadding(Ui.dp(getContext(), 4), 0, Ui.dp(getContext(), 4),
+                    Ui.dp(getContext(), 10));
+            list.addView(note);
+        }
         rows = new TextView[lines.size()];
         for (int i = 0; i < lines.size(); i++) {
             final LyricLine line = lines.get(i);
-            TextView row = Ui.text(getContext(), line.text, 14f, Theme.TEXT_DIM, false);
-            row.setContentDescription(line.isTimed()
+            TextView row = Ui.text(getContext(), line.text, 14f,
+                    synced ? Theme.TEXT_DIM : Theme.TEXT, false);
+            row.setContentDescription(synced && line.isTimed()
                     ? "Seek to " + Theme.formatDuration(line.timeMs) + ": " + line.text
                     : line.text);
             row.setPadding(Ui.dp(getContext(), 4), Ui.dp(getContext(), 8),
                     Ui.dp(getContext(), 4), Ui.dp(getContext(), 8));
-            if (line.isTimed()) {
+            if (synced && line.isTimed()) {
                 row.setClickable(true);
                 row.setOnClickListener(new OnClickListener() {
                     @Override
@@ -89,10 +130,17 @@ public final class LyricsView extends ScrollView {
             list.addView(row);
             rows[i] = row;
         }
-        setActive(0);
+        if (synced) {
+            setActive(0);
+        } else {
+            scrollTo(0, 0);
+        }
     }
 
     public void setActive(int index) {
+        if (!synced) {
+            return;
+        }
         if (index < 0) {
             index = -1;
         }

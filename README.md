@@ -26,9 +26,18 @@ modern Android app (API 26+, zero runtime dependencies).
 
 - **Listen Now** — quick actions, Quick picks, Recently played,
   Continue listening.
-- **Explore** — songs, artists, albums, playlists with history.
+- **Explore** — songs, artists, albums, playlists, and podcasts with history.
 - **My Music** — liked songs, saved artists/albums, local
   playlists, downloads. All on-device; no account, no cloud.
+- **Podcasts** — in-progress episodes with automatic resume, subscribed shows,
+  direct `https://` RSS/Atom feed subscriptions (**Add RSS feed** via
+  `PodcastFeedClient`), discovery via Apple's public podcast directory,
+  Android Auto podcast browsing, and −15 s / +30 s episode skip controls (never
+  scrobbled).
+- **Mandatory automatic updates** — checks Spinback's GitHub Releases on launch,
+  automatically downloads and verifies newer stable APKs, locks playback and UI
+  behind a non-dismissible update screen until installed, and preserves your
+  saved queue across the upgrade.
 - **Full player** — artwork, scrubber, synced lyrics (tap a line to seek),
   like, download, queue, radio; shuffle/repeat; up-next sheet.
 - **Offline** — downloads to `Music/Google Play Music` with progress and
@@ -46,18 +55,22 @@ modern Android app (API 26+, zero runtime dependencies).
 app/  (com.spinback.gplaymusic)          soniq-base/  (com.soniq.base)
   SpinbackApp ──► SoniqApp                PlaybackService · MediaSession
   GooglePlayMusicProvider ──► MusicProvider SPI
-    └─► YouTubeMusicApi ──► InnerTubeClient   Library · Downloads · Lyrics
-        (public endpoints only)               ListenBrainz · Widget · Auto
+    ├─► YouTubeMusicApi ──► InnerTubeClient   Library · Downloads · Lyrics
+    └─► PublicPodcastsApi (iTunes + RSS)      Podcasts · ListenBrainz · Widget · Auto
 ```
 
 The framework (`:soniq-base`, vendored from Soniq Base Android, MIT) ships
-playback, queue, library, downloads, lyrics, scrobbling and the complete UI
-behind one small interface, `MusicProvider`. The app implements that
+playback, queue, library, downloads, podcasts, lyrics, scrobbling and the
+complete UI behind one small interface, `MusicProvider`. The app implements that
 interface for its catalogue and extends `SoniqApp` + `MusicActivity` — the
 same split as the Soniq Base reference app, customized with light surfaces,
 Google Play Music-inspired orange accents and familiar navigation labels.
-The vendored playback position tracker includes the upstream seek and buffering
-fix from Soniq Base commit `8f272098`.
+The vendored framework is synced with Soniq Base commit `5784a04` (podcasts with
+built-in RSS 2.0 / Atom parsing, mandatory automatic GitHub Release APK updates,
+opaque overlay sheets, startup/release crash hardening, exported consumer
+ProGuard rules, and `VISIONOS` → `IOS` → `ANDROID` stream routing). Uncaught
+crashes are also written to
+`Android/data/com.spinback.gplaymusic/files/last-crash.txt` for field debugging.
 
 ## Build
 
@@ -65,7 +78,7 @@ fix from Soniq Base commit `8f272098`.
 ./gradlew :soniq-base:assembleDebug   # library AAR
 ./gradlew :app:assembleDebug          # debug APK
 ./gradlew :app:assembleRelease        # release APK (debug-signed, R8)
-./gradlew :soniq-base:testDebugUnitTest
+./gradlew :soniq-base:testDebugUnitTest :app:testDebugUnitTest
 ANDROID_HOME=~/Android/Sdk python3 scripts/compile-check.py --tests
 ```
 
@@ -116,11 +129,13 @@ empty they are built from the commit subjects since the last release tag, so an
 unattended bump never fails on a missing changelog entry. The signed APK is also
 retained as a workflow artifact, even if publishing the GitHub Release fails.
 
-The release APK uses a debug key generated on each CI runner. Separate releases
-may therefore have different signing keys: Android may require uninstalling the
-old app (and its local data) before installing a newer APK. This is not a stable
-production signing setup; use a persistent, securely managed release key for
-in-place upgrades.
+Configure the four repository secrets `SONIQ_KEYSTORE_BASE64`,
+`SONIQ_KEYSTORE_PASSWORD`, `SONIQ_KEY_ALIAS`, and `SONIQ_KEY_PASSWORD` in
+**Settings → Secrets and variables → Actions** so `release.yml` signs every
+release APK with one persistent certificate (required by Android for in-place
+mandatory automatic updates). When those secrets are absent, local and CI builds
+fall back to a runner-generated debug key so `assembleRelease` still works out
+of the box (Android will require uninstalling the old build if signatures differ).
 
 Add entries under `## [Unreleased]` in `CHANGELOG.md` as you go (or pass
 `--notes "…"`); the script moves them into the new version's section and the

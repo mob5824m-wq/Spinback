@@ -4,6 +4,7 @@ plugins {
 
 // Same tag-derived version as the library (see the root build script).
 val soniqVersion: String = rootProject.extra["soniqVersion"] as String
+val soniqGithubRepo: String = (rootProject.extra.properties["soniqGithubRepo"] as? String) ?: ""
 version = soniqVersion
 
 /** `1.2.3` → 1002003; base-1000 minor/patch slots avoid common SemVer collisions. */
@@ -20,6 +21,15 @@ fun versionCodeOf(version: String): Int {
     return code.toInt()
 }
 
+val releaseKeystorePath: String? = System.getenv("SONIQ_KEYSTORE_PATH")?.takeIf { file(it).isFile }
+val releaseKeystorePassword: String? = System.getenv("SONIQ_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String? = System.getenv("SONIQ_KEY_ALIAS")?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword: String? = System.getenv("SONIQ_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+val hasReleaseKeystore: Boolean = releaseKeystorePath != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
 android {
     namespace = "com.spinback.gplaymusic"
     compileSdk = 35
@@ -30,19 +40,37 @@ android {
         targetSdk = 35
         versionCode = versionCodeOf(soniqVersion)
         versionName = soniqVersion
+        resValue("string", "soniq_update_github_repo", soniqGithubRepo)
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            // This is a revival client, not a store release: sign with the
-            // debug key so `assembleRelease` works out of the box.
+            // Sign with a persistent release key in CI when SONIQ_KEYSTORE_* is
+            // configured (so mandatory automatic in-app APK updates keep one
+            // signature across releases); fall back to debug signing so local
+            // `assembleRelease` works out of the box with zero checked-in binaries.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -67,4 +95,5 @@ dependencies {
     //   implementation("com.soniq.base:soniq-base:0.1.0")      (GitHub Packages)
     //   implementation("com.github.mob5824m-wq:Soniq-Base:v0.1.0") (JitPack)
     implementation(project(":soniq-base"))
+    testImplementation("junit:junit:4.13.2")
 }

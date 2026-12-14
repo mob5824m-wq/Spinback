@@ -59,8 +59,10 @@ public final class RecapSheet {
 
         root = new FrameLayout(host.context());
         root.setVisibility(View.GONE);
+        root.setClickable(true);
+        root.setFocusable(true);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Theme.withAlpha(Theme.SECONDARY, 0x30), Theme.BG, Theme.BG}));
+                new int[]{Theme.blendOverBg(Theme.SECONDARY, 0x30), Theme.BG, Theme.BG}));
 
         ScrollView scroll = new ScrollView(host.context());
         scroll.setVerticalScrollBarEnabled(false);

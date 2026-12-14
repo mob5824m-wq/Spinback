@@ -185,7 +185,7 @@ public final class Downloads {
                     .blockedReason(com.soniq.base.playback.NetworkStatus.currentType(context), true)
                     + ". Downloads resume when Wi-Fi is available.");
         }
-        StreamSource track = provider.resolve(item);
+        StreamSource track = PodcastFeedClient.resolveWithRssFallback(provider, item);
         checkCancelled(cancellation);
         if (track == null || !track.hasStream()) {
             throw new IOException("No downloadable audio stream was returned.");
@@ -281,28 +281,49 @@ public final class Downloads {
         return total;
     }
 
-    /** Size of one downloaded file in bytes, or 0 when it is missing. */
+    /** Size of one downloaded file in bytes (via file/descriptor metadata, never full-file read). */
     public long byteCount(MediaItem item) {
         if (item == null || item.localUri == null || item.localUri.length() == 0) {
             return 0L;
         }
         try {
-            java.io.InputStream input = context.getContentResolver()
-                    .openInputStream(android.net.Uri.parse(item.localUri));
-            if (input == null) {
-                return 0L;
-            }
-            try {
-                long size = 0L;
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = input.read(buffer)) > 0) {
-                    size += read;
+            Uri uri = Uri.parse(item.localUri);
+            if (ContentResolver.SCHEME_FILE.equals(uri.getScheme())) {
+                String path = uri.getPath();
+                if (path == null) {
+                    return 0L;
                 }
-                return size;
-            } finally {
-                input.close();
+                File file = new File(path);
+                return file.isFile() ? Math.max(0L, file.length()) : 0L;
             }
+            android.content.res.AssetFileDescriptor afd =
+                    context.getContentResolver().openAssetFileDescriptor(uri, "r");
+            if (afd != null) {
+                try {
+                    long declared = afd.getLength();
+                    if (declared >= 0L) {
+                        return declared;
+                    }
+                    long statSize = afd.getParcelFileDescriptor().getStatSize();
+                    if (statSize >= 0L) {
+                        return statSize;
+                    }
+                } finally {
+                    afd.close();
+                }
+            }
+            android.database.Cursor cursor = context.getContentResolver().query(
+                    uri, new String[]{android.provider.OpenableColumns.SIZE}, null, null, null);
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                        return Math.max(0L, cursor.getLong(0));
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+            return 0L;
         } catch (Exception missing) {
             return 0L;
         }

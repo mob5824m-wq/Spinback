@@ -76,16 +76,17 @@ public final class InnerTubeClient {
             "https://www.youtube.com",
             "1");
 
-    /** Native music client: returns clean audio/mp4 and audio/webm tracks. */
-    public static final Client ANDROID_MUSIC = new Client(
-            "ANDROID_MUSIC",
-            "ANDROID_MUSIC",
-            "7.12.52",
-            "com.google.android.apps.youtube.music/7.12.52 (Linux; U; Android 14) gzip",
-            "https://music.youtube.com",
-            "21");
+    /** visionOS client: primary unauthenticated stream source without JS player or PO token. */
+    public static final Client VISIONOS = new Client(
+            "VISIONOS",
+            "VISIONOS",
+            "1.02",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 "
+                    + "(KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            "https://www.youtube.com",
+            "101");
 
-    /** iOS client: broad format coverage, used when the native client is refused. */
+    /** iOS client: broad format coverage, used when visionOS is refused. */
     public static final Client IOS = new Client(
             "IOS",
             "IOS",
@@ -94,7 +95,25 @@ public final class InnerTubeClient {
             "https://youtubei.googleapis.com",
             "5");
 
-    /** TV client: last resort, sometimes returns progressive MP4. */
+    /** Android client: fallback after visionOS and iOS. */
+    public static final Client ANDROID = new Client(
+            "ANDROID",
+            "ANDROID",
+            "21.26.364",
+            "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            "https://youtubei.googleapis.com",
+            "3");
+
+    /** Native music client: retained for explicit client overrides. */
+    public static final Client ANDROID_MUSIC = new Client(
+            "ANDROID_MUSIC",
+            "ANDROID_MUSIC",
+            "7.12.52",
+            "com.google.android.apps.youtube.music/7.12.52 (Linux; U; Android 14) gzip",
+            "https://music.youtube.com",
+            "21");
+
+    /** TV client: retained for explicit client overrides. */
     public static final Client TV_SIMPLY = new Client(
             "TVHTML5_SIMPLY",
             "TVHTML5_SIMPLY",
@@ -104,10 +123,12 @@ public final class InnerTubeClient {
             "https://youtubei.googleapis.com",
             "75");
 
-    /** Player attempt order. The native music client is the most reliable source of AAC. */
-    public static final Client[] PLAYER_ORDER = {ANDROID_MUSIC, IOS, TV_SIMPLY};
+    /** Player attempt order: visionOS first, then iOS, then Android. */
+    public static final Client[] PLAYER_ORDER = {VISIONOS, IOS, ANDROID};
 
-    public static final Client[] ALL_CLIENTS = {WEB_REMIX, ANDROID_MUSIC, IOS, TV_SIMPLY, WEB};
+    public static final Client[] ALL_CLIENTS = {
+            WEB_REMIX, VISIONOS, IOS, ANDROID, ANDROID_MUSIC, TV_SIMPLY, WEB
+    };
 
     private static final int MAX_RESPONSE_BYTES = 12 * 1024 * 1024;
     private static final long MIN_YOUTUBE_INTERVAL_MS = 1200L;
@@ -343,16 +364,26 @@ public final class InnerTubeClient {
             clientObject.put("hl", "en");
             clientObject.put("gl", "US");
             clientObject.put("utcOffsetMinutes", 0);
-            if ("ANDROID_MUSIC".equals(client.key)) {
-                clientObject.put("androidSdkVersion", 34);
-                clientObject.put("osName", "Android");
-                clientObject.put("osVersion", "14");
-                clientObject.put("platform", "MOBILE");
+            if ("VISIONOS".equals(client.key)) {
+                clientObject.put("deviceMake", "Apple");
+                clientObject.put("deviceModel", "RealityDevice17,1");
+                clientObject.put("osName", "visionOS");
+                clientObject.put("osVersion", "26.5");
             } else if ("IOS".equals(client.key)) {
                 clientObject.put("deviceMake", "Apple");
                 clientObject.put("deviceModel", "iPhone16,2");
                 clientObject.put("osName", "iPhone");
                 clientObject.put("osVersion", "18.3.2.22D82");
+                clientObject.put("platform", "MOBILE");
+            } else if ("ANDROID".equals(client.key)) {
+                clientObject.put("androidSdkVersion", 30);
+                clientObject.put("osName", "Android");
+                clientObject.put("osVersion", "11");
+                clientObject.put("platform", "MOBILE");
+            } else if ("ANDROID_MUSIC".equals(client.key)) {
+                clientObject.put("androidSdkVersion", 34);
+                clientObject.put("osName", "Android");
+                clientObject.put("osVersion", "14");
                 clientObject.put("platform", "MOBILE");
             } else if ("WEB_REMIX".equals(client.key)) {
                 clientObject.put("platform", "DESKTOP");
@@ -375,6 +406,10 @@ public final class InnerTubeClient {
     }
 
     public Map<String, String> headers(Client client, String visitorData) {
+        return headersFor(client, visitorData);
+    }
+
+    static Map<String, String> headersFor(Client client, String visitorData) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("User-Agent", client.userAgent);
         headers.put("X-YouTube-Client-Name", client.numericId);

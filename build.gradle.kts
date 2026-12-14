@@ -34,3 +34,18 @@ val soniqVersion: String = (findProperty("soniqVersion") as String?)?.takeIf { i
     ?: "0.0.0-SNAPSHOT"
 
 extra["soniqVersion"] = soniqVersion
+
+/**
+ * GitHub `owner/repo` for mandatory in-app automatic updates, derived automatically
+ * from CI (`GITHUB_REPOSITORY`) or `git remote get-url origin` so every Soniq app
+ * targets its own GitHub Releases without hard-coding a repository slug.
+ */
+val soniqGithubRepo: String = (findProperty("soniqUpdateRepo") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("GITHUB_REPOSITORY")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: git("remote", "get-url", "origin")?.let { remote ->
+        Regex("""github\.com[/:]([^/\s]+/[^/\s]+?)(?:\.git)?/?$""")
+            .find(remote)?.groupValues?.get(1)
+    }
+    ?: ""
+
+extra["soniqGithubRepo"] = soniqGithubRepo

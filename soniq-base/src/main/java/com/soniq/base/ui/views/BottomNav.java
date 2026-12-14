@@ -13,7 +13,7 @@ import com.soniq.base.ui.Tab;
 import com.soniq.base.ui.Theme;
 import com.soniq.base.ui.Ui;
 
-/** Four-destination bottom navigation with a pill highlight. */
+/** Five-destination bottom navigation with a pill highlight. */
 public final class BottomNav extends LinearLayout {
 
     public interface Listener {
@@ -22,6 +22,7 @@ public final class BottomNav extends LinearLayout {
 
     private final Tab[] tabs = Tab.values();
     private final LinearLayout[] items = new LinearLayout[tabs.length];
+    private final FrameLayout[] iconWraps = new FrameLayout[tabs.length];
     private final ImageView[] icons = new ImageView[tabs.length];
     private final TextView[] labels = new TextView[tabs.length];
     private Tab selected = Tab.HOME;
@@ -46,13 +47,17 @@ public final class BottomNav extends LinearLayout {
             item.setContentDescription(tab.displayLabel());
 
             FrameLayout iconWrap = new FrameLayout(context);
-            iconWrap.setLayoutParams(new FrameLayout.LayoutParams(
+            iconWrap.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            iconWrap.setPadding(Ui.dp(context, 12), Ui.dp(context, 3),
+                    Ui.dp(context, 12), Ui.dp(context, 3));
             ImageView icon = new ImageView(context);
             icon.setImageResource(tab.icon);
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             int size = Ui.dp(context, 22);
-            icon.setLayoutParams(new FrameLayout.LayoutParams(size, size));
+            FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(size, size);
+            iconParams.gravity = Gravity.CENTER;
+            icon.setLayoutParams(iconParams);
             iconWrap.addView(icon);
             item.addView(iconWrap);
 
@@ -71,6 +76,7 @@ public final class BottomNav extends LinearLayout {
             });
             addView(item);
             items[i] = item;
+            iconWraps[i] = iconWrap;
             icons[i] = icon;
             labels[i] = label;
         }
@@ -81,6 +87,9 @@ public final class BottomNav extends LinearLayout {
         selected = tab == null ? Tab.HOME : tab;
         for (int i = 0; i < tabs.length; i++) {
             boolean active = tabs[i] == selected;
+            items[i].setSelected(active);
+            iconWraps[i].setBackground(active
+                    ? Ui.rounded(getContext(), Theme.ACCENT_SOFT, 14f) : null);
             icons[i].setColorFilter(active ? Theme.ACCENT : Theme.TEXT_DIM);
             labels[i].setTextColor(active ? Theme.ACCENT : Theme.TEXT_DIM);
             labels[i].setTypeface(null, active ? android.graphics.Typeface.BOLD

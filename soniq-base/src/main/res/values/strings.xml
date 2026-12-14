@@ -33,4 +33,5 @@
     <string name="soniq_lyrics_instrumental">Instrumental \u00b7 no lyrics for this track</string>
     <string name="soniq_lyrics_not_found">No lyrics found for this track</string>
     <string name="soniq_lyrics_unavailable">Lyrics unavailable: %1$s</string>
+    <string name="soniq_update_github_repo" translatable="false"></string>
 </resources>

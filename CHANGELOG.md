@@ -7,6 +7,61 @@ All notable changes to Spinback are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Mandatory automatic APK updates (synced from Soniq Base `5784a04`).**
+  Spinback now checks its GitHub `releases/latest` endpoint on launch and
+  foreground resume (`AppUpdate`, `AppUpdateClient`), automatically downloads
+  and verifies newer stable `.apk` assets, halts playback while preserving the
+  saved queue and resume point, and locks the UI behind the non-dismissible
+  `UpdateGateSheet` until installed via `SoniqUpdateProvider`
+  (`com.spinback.gplaymusic.soniq.update`). Added automatic `soniqGithubRepo`
+  detection in Gradle (with `SpinbackApp.updateRepository()` fallback to
+  `mob5824m-wq/Spinback`), an **Automatic updates** status/check row under
+  **Settings → About**, and optional `SONIQ_KEYSTORE_*` persistent signing
+  secret support in `app/build.gradle.kts` and `.github/workflows/release.yml`.
+- **Podcasts (Google Play Music 2016 revival, synced from Soniq Base `5784a04`).**
+  Added the **Podcasts** bottom-navigation tab (`PodcastsScreen`), an **Explore**
+  "Podcasts" filter chip, show subscriptions (`Library.PODCASTS`), direct
+  `https://` RSS 2.0 / Atom feed subscriptions (**Add RSS feed** backed by
+  `:soniq-base`'s `PodcastFeed` + `PodcastFeedClient`), **Play latest** and
+  **Subscribe / Subscribed** show header controls in `CollectionSheet`,
+  per-episode playback progress and automatic resume (`EpisodeProgress`),
+  `−15s` / `+30s` skip pills in the full player, and Android Auto / car podcast
+  browsing (`NODE_PODCASTS` + `onPlayFromMediaId`). `GooglePlayMusicProvider`
+  wires `PublicPodcastsApi` (Apple's public iTunes podcast directory +
+  `PodcastFeedClient` — no account, no API key). Episodes never scrobble to
+  ListenBrainz, never look up song lyrics, and never seed music radio.
+- **On-device release crash log.** `SpinbackApp` writes uncaught exceptions to
+  `Android/data/com.spinback.gplaymusic/files/last-crash.txt` so crashes in
+  minified builds remain readable without `adb`.
+- **App-level routing tests & `AGENT.md`.** Added `InnerTubeRoutingTest` under
+  `:app` (executed in CI and `scripts/compile-check.py --tests`) and repository
+  agent guidance in `AGENT.md`.
+
+### Changed
+- **YouTube Music stream routing.** `InnerTubeClient` and `YouTubeMusicApi` now
+  resolve streams through `VISIONOS` first, then `IOS`, then `ANDROID`
+  (`PLAYER_ORDER`), and prefer default/original audio tracks when multi-language
+  adaptive audio streams are returned.
+
+### Fixed
+- **Full-screen player & overlay sheets.** Synced `Theme.blendOverBg` opaque
+  top gradients, edge-to-edge system-bar inset padding, touch consumption,
+  `bringToFront()` stacking, artwork sizing while hidden, centered transport and
+  action rows, nested scrolling inside `LyricsView`, and plain (unsynced) lyrics
+  preservation in `PlayerSheet` and `RecapSheet`.
+- **Tab UI, navigation, accessibility & main-thread I/O.** Synced active-tab
+  TalkBack selection and pill highlight in `BottomNav`, tablet/landscape
+  adaptive margins, cold-start "Continue listening" card and pre-bind restore
+  queueing on **Listen Now**, context menus on `⋮` across **Explore** / **My Music**
+  / **Podcasts**, `Play all` and `Show all` / `Show fewer` toggles in **My Music**,
+  Android Back closing an open local playlist before leaving the tab, and O(1)
+  off-main-thread download storage stats and bulk delete in **Settings**.
+- **Startup & release-APK crash hardening.** Synced `:soniq-base` exported
+  `consumer-rules.pro`, `SoniqMediaBrowserService` null-session guard,
+  `MusicActivity` Android 12+ `startService()` / back-dispatcher guards, and
+  `PlaybackService` wake/Wi-Fi lock hardening.
+
 ## [1.0.1] - 2026-11-25
 
 - Fixed the release APK failing to install (reported as ~119 KB): the app
