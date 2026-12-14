@@ -7,6 +7,8 @@ All notable changes to Spinback are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-14
+
 ### Added
 - **Mandatory automatic APK updates (synced from Soniq Base `5784a04`).**
   Spinback now checks its GitHub `releases/latest` endpoint on launch and
@@ -100,6 +102,7 @@ All notable changes to Spinback are documented here. The format follows
   Actions → Release → Run workflow or a `[release]` commit message on `main`.
   `scripts/release.py` gained `--bump patch|minor|major`.
 
-[unreleased]: https://github.com/mob5824m-wq/Spinback/compare/v1.0.1...HEAD
+[unreleased]: https://github.com/mob5824m-wq/Spinback/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/mob5824m-wq/Spinback/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/mob5824m-wq/Spinback/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/mob5824m-wq/Spinback/releases/tag/v1.0.0
