@@ -1,5 +1,7 @@
 package com.soniq.base.ui.screens;
 
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.text.InputType;
 import android.view.Gravity;
@@ -26,14 +28,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
 
-/** Catalogue search with song / artist / album / playlist filters. */
+/** Catalogue search with song / artist / album / playlist / podcast filters. */
 public final class SearchScreen extends Screen {
 
     private static final String[][] MODES = {
             {"Songs", MusicProvider.FILTER_SONGS},
             {"Artists", MusicProvider.FILTER_ARTISTS},
             {"Albums", MusicProvider.FILTER_ALBUMS},
-            {"Playlists", MusicProvider.FILTER_PLAYLISTS}
+            {"Playlists", MusicProvider.FILTER_PLAYLISTS},
+            {"Podcasts", MusicProvider.FILTER_PODCASTS}
     };
 
     private final List<MediaItem> results = new ArrayList<>();
@@ -77,8 +80,8 @@ public final class SearchScreen extends Screen {
         searchBox.addView(searchIcon, iconParams);
 
         input = new EditText(host.context());
-        input.setHint("Songs, artists, albums, playlists…");
-        input.setContentDescription("Search songs, artists, albums, or playlists");
+        input.setHint("Songs, artists, albums, playlists, podcasts…");
+        input.setContentDescription("Search songs, artists, albums, playlists, or podcasts");
         input.setHintTextColor(Theme.TEXT_FAINT);
         input.setTextColor(Theme.TEXT);
         input.setTextSize(14f);
@@ -176,8 +179,10 @@ public final class SearchScreen extends Screen {
         header.addView(label, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView clear = Ui.text(host.context(), "Clear", 12f, Theme.ACCENT, false);
+        clear.setPadding(dp(12), 0, dp(12), 0);
+        clear.setBackground(Ui.ripple(host.context(), 0x00000000, 14f));
         header.addView(clear, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         clear.setClickable(true);
         clear.setFocusable(true);
         clear.setMinimumHeight(dp(48));
@@ -186,9 +191,19 @@ public final class SearchScreen extends Screen {
         clear.setOnClickListener(new android.view.View.OnClickListener() {
             @Override
             public void onClick(android.view.View view) {
-                history.clear();
-                renderHistory();
-                host.showToast("Search history cleared");
+                new AlertDialog.Builder(host.context())
+                        .setTitle("Clear search history?")
+                        .setMessage("The queries saved on this device are removed.")
+                        .setPositiveButton("Clear", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                history.clear();
+                                renderHistory();
+                                host.showToast("Search history cleared");
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
             }
         });
         header.setPadding(0, dp(4), 0, dp(4));
@@ -249,6 +264,22 @@ public final class SearchScreen extends Screen {
         }
     }
 
+    /** Selects a filter chip (for example {@code FILTER_PODCASTS}) and focuses input if empty. */
+    public void setFilter(String filter) {
+        if (filter != null) {
+            for (int i = 0; i < MODES.length; i++) {
+                if (MODES[i][1].equals(filter)) {
+                    mode = filter;
+                    break;
+                }
+            }
+        }
+        updateChips();
+        if (input != null && query.length() == 0) {
+            input.requestFocus();
+        }
+    }
+
     /** Pre-fills the search box and runs a query (used by deep links / chips). */
     public void submit(String value) {
         if (value == null || value.trim().length() == 0) {
@@ -280,7 +311,7 @@ public final class SearchScreen extends Screen {
                 statusView.setText("Enter a search term to begin.");
             }
             renderResults();
-            host.showToast("Type a song, artist, album or playlist first.");
+            host.showToast("Type a song, artist, album, playlist or podcast first.");
             return;
         }
         query = value;
@@ -361,7 +392,7 @@ public final class SearchScreen extends Screen {
             resultsContainer.addView(Ui.emptyState(host.context(),
                     "No results yet",
                     query.length() == 0
-                            ? "Search for a song, artist, album or playlist."
+                            ? "Search for a song, artist, album, playlist or podcast."
                             : "Nothing matched this filter. Try Songs or another spelling."));
             return;
         }
@@ -374,7 +405,7 @@ public final class SearchScreen extends Screen {
                         public void onClick(MediaItem clicked, int position) {
                             if (clicked.isArtist()) {
                                 host.openArtist(clicked);
-                            } else if (clicked.isCollection()) {
+                            } else if (clicked.isCollection() || clicked.isPodcast()) {
                                 host.openCollection(clicked);
                             } else {
                                 host.play(results, index);
@@ -384,20 +415,12 @@ public final class SearchScreen extends Screen {
                         @Override
                         public void onMore(android.view.View anchor,
                                             MediaItem clicked, int position) {
-                            if (clicked.isBrowsable()) {
-                                host.addToPlaylist(clicked);
-                            } else {
-                                host.showTrackMenu(clicked);
-                            }
+                            host.showTrackMenu(clicked);
                         }
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            if (clicked.isBrowsable()) {
-                                host.addToPlaylist(clicked);
-                            } else {
-                                host.addToPlaylist(clicked);
-                            }
+                            host.addToPlaylist(clicked);
                         }
                     }));
         }

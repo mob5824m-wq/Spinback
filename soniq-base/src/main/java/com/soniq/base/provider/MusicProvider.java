@@ -26,6 +26,16 @@ public interface MusicProvider {
     String FILTER_ARTISTS = "artists";
     String FILTER_ALBUMS = "albums";
     String FILTER_PLAYLISTS = "playlists";
+    /**
+     * Podcast shows for search — required in every shipping Soniq app (see
+     * {@code docs/REQUIRED-FEATURES.md}). Returns shows — browsable
+     * {@link MediaItem#KIND_PODCAST} items — and must never return songs; the
+     * framework opens a show via {@link #browse(MediaItem)} to list its
+     * episodes ({@link MediaItem#KIND_EPISODE}). Providers whose podcast
+     * directory yields public RSS/Atom feed URLs can delegate episode browsing
+     * and resolution to {@link com.soniq.base.data.PodcastFeedClient}.
+     */
+    String FILTER_PODCASTS = "podcasts";
 
     /** Stable identifier, e.g. {@code "youtube-music"}. Used for diagnostics only. */
     String id();
@@ -39,16 +49,18 @@ public interface MusicProvider {
     }
 
     /**
-     * Searches the catalogue. Results may mix tracks, artists, albums and
-     * playlists; the framework routes each by {@link MediaItem#isBrowsable()}.
+     * Searches the catalogue. Results may mix tracks, artists, albums,
+     * playlists and (for podcast-capable providers) shows; the framework
+     * routes each by {@link MediaItem#isBrowsable()}.
      *
      * @param filter one of the {@code FILTER_*} constants
      */
     List<MediaItem> search(String query, String filter) throws IOException;
 
     /**
-     * Children of an artist, album or playlist. Artists may return a mix of
-     * albums and tracks; albums and playlists return tracks.
+     * Children of an artist, album, playlist or podcast show. Artists may
+     * return a mix of albums and tracks; albums and playlists return tracks;
+     * podcast shows return episodes ({@link MediaItem#KIND_EPISODE}).
      */
     List<MediaItem> browse(MediaItem item) throws IOException;
 
@@ -70,6 +82,32 @@ public interface MusicProvider {
      */
     default List<MediaItem> radio(MediaItem seed) throws IOException {
         return Collections.emptyList();
+    }
+
+    /**
+     * Podcast shows to feature on the Podcasts tab's Discover section (for
+     * example trending or featured shows). Required for every shipping Soniq
+     * app — override this together with {@link #FILTER_PODCASTS} in
+     * {@link #search}, show {@link #browse} and episode {@link #resolve} (using
+     * your source's native podcast API or a public podcast directory backed by
+     * {@link com.soniq.base.data.PodcastFeedClient}). Kept as a {@code default}
+     * method for SPI compatibility; the fallback returns an empty list rather
+     * than fabricating shows. Subscriptions and direct RSS feeds are stored
+     * locally by the framework.
+     */
+    default List<MediaItem> podcasts() throws IOException {
+        return Collections.emptyList();
+    }
+
+    /**
+     * Optional: what to call the podcast catalogue on the Podcasts tab. Only
+     * differs from {@link #displayName()} for a provider that plays music from
+     * one service and public podcasts from another, so the tab does not credit
+     * the music service for shows it never served. Defaults to the display
+     * name, which is right for a single-catalogue provider.
+     */
+    default String podcastSourceName() {
+        return displayName();
     }
 
     /**

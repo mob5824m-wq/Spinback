@@ -11,6 +11,7 @@ import android.widget.TextView;
 import com.soniq.base.R;
 import com.soniq.base.data.Library;
 import com.soniq.base.model.MediaItem;
+import com.soniq.base.ui.A11y;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.Theme;
 import com.soniq.base.ui.Ui;
@@ -22,11 +23,27 @@ import java.util.List;
 /** Liked songs, saved artists, saved collections, local playlists and downloads. */
 public final class LibraryScreen extends Screen {
 
+    private static final int COLLAPSED_LIKED_LIMIT = 10;
+    private static final int COLLAPSED_DOWNLOADS_LIMIT = 20;
+
     private MediaItem openPlaylist;
     private List<MediaItem> playlistTracks = new ArrayList<>();
+    private boolean showAllLiked;
+    private boolean showAllDownloads;
 
     public LibraryScreen(Host host) {
         super(host);
+    }
+
+    /** Closes an in-place local playlist detail view; returns true if one was open. */
+    public boolean closeOpenPlaylist() {
+        if (openPlaylist == null) {
+            return false;
+        }
+        openPlaylist = null;
+        playlistTracks = new ArrayList<>();
+        refresh();
+        return true;
     }
 
     /** Opens a local playlist directly (used when a local playlist is tapped elsewhere). */
@@ -60,7 +77,30 @@ public final class LibraryScreen extends Screen {
             container.addView(Ui.caption(host.context(),
                     "Tap the heart on a song to save it here."));
         } else {
-            addTrackList(container, liked, Math.min(10, liked.size()));
+            LinearLayout likedActions = Ui.row(host.context());
+            likedActions.setPadding(0, 0, 0, dp(8));
+            final List<MediaItem> likedSnapshot = liked;
+            likedActions.addView(actionButton("Play all", new Runnable() {
+                @Override
+                public void run() {
+                    host.play(likedSnapshot, 0);
+                }
+            }));
+            if (liked.size() > COLLAPSED_LIKED_LIMIT) {
+                likedActions.addView(secondaryButton(
+                        showAllLiked ? "Show fewer" : "Show all " + liked.size(),
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                showAllLiked = !showAllLiked;
+                                refresh();
+                            }
+                        }));
+            }
+            container.addView(likedActions);
+            int likedLimit = showAllLiked
+                    ? liked.size() : Math.min(COLLAPSED_LIKED_LIMIT, liked.size());
+            addTrackList(container, liked, likedLimit);
         }
 
         List<MediaItem> artists = host.library().list(Library.ARTISTS);
@@ -100,12 +140,12 @@ public final class LibraryScreen extends Screen {
 
                         @Override
                         public void onMore(View anchor, MediaItem clicked, int position) {
-                            confirmDeletePlaylist(clicked);
+                            showLocalPlaylistMenu(clicked);
                         }
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            confirmDeletePlaylist(clicked);
+                            showLocalPlaylistMenu(clicked);
                         }
                     });
             container.addView(row);
@@ -127,7 +167,30 @@ public final class LibraryScreen extends Screen {
             container.addView(Ui.caption(host.context(),
                     "Download a song from the player to listen offline."));
         } else {
-            addTrackList(container, downloads, Math.min(20, downloads.size()));
+            LinearLayout downloadActions = Ui.row(host.context());
+            downloadActions.setPadding(0, 0, 0, dp(8));
+            final List<MediaItem> downloadsSnapshot = downloads;
+            downloadActions.addView(actionButton("Play all", new Runnable() {
+                @Override
+                public void run() {
+                    host.play(downloadsSnapshot, 0);
+                }
+            }));
+            if (downloads.size() > COLLAPSED_DOWNLOADS_LIMIT) {
+                downloadActions.addView(secondaryButton(
+                        showAllDownloads ? "Show fewer" : "Show all " + downloads.size(),
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                showAllDownloads = !showAllDownloads;
+                                refresh();
+                            }
+                        }));
+            }
+            container.addView(downloadActions);
+            int downloadsLimit = showAllDownloads
+                    ? downloads.size() : Math.min(COLLAPSED_DOWNLOADS_LIMIT, downloads.size());
+            addTrackList(container, downloads, downloadsLimit);
         }
     }
 
@@ -194,10 +257,7 @@ public final class LibraryScreen extends Screen {
 
                         @Override
                         public void onMore(View anchor, MediaItem clicked, int position) {
-                            host.library().removeFromPlaylist(openPlaylist.id, clicked);
-                            playlistTracks = host.library().playlistTracks(openPlaylist.id);
-                            refresh();
-                            host.showToast("Removed from " + openPlaylist.title);
+                            showPlaylistTrackMenu(clicked, index);
                         }
 
                         @Override
@@ -211,8 +271,10 @@ public final class LibraryScreen extends Screen {
     private View newPlaylistRow() {
         LinearLayout row = Ui.row(host.context());
         row.setPadding(dp(8), dp(10), dp(8), dp(10));
+        row.setMinimumHeight(dp(48));
         row.setBackground(Ui.ripple(host.context(), Theme.SURFACE, 12f));
         row.setClickable(true);
+        row.setFocusable(true);
         row.addView(Ui.icon(host.context(), R.drawable.soniq_ic_add, Theme.ACCENT, 22));
         LinearLayout info = Ui.column(host.context());
         info.setPadding(dp(12), 0, 0, 0);
@@ -221,6 +283,7 @@ public final class LibraryScreen extends Screen {
                 "Create an empty local playlist", 11f, Theme.TEXT_DIM, false));
         row.addView(info, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        A11y.singleAnnouncement(row, "New playlist, create an empty local playlist");
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -233,10 +296,34 @@ public final class LibraryScreen extends Screen {
     private LinearLayout actionButton(String label, final Runnable onClick) {
         LinearLayout button = Ui.row(host.context());
         button.setGravity(Gravity.CENTER);
-        button.setBackground(Ui.rounded(host.context(), Theme.ACCENT, 18f));
-        button.setPadding(dp(18), dp(9), dp(18), dp(9));
+        button.setMinimumHeight(dp(48));
+        button.setBackground(Ui.ripple(host.context(), Theme.ACCENT, 20f));
+        button.setPadding(dp(18), dp(10), dp(18), dp(10));
         button.addView(Ui.text(host.context(), label, 13f, 0xFFFFFFFF, true));
         button.setClickable(true);
+        button.setFocusable(true);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.rightMargin = dp(8);
+        button.setLayoutParams(params);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onClick.run();
+            }
+        });
+        return button;
+    }
+
+    private LinearLayout secondaryButton(String label, final Runnable onClick) {
+        LinearLayout button = Ui.row(host.context());
+        button.setGravity(Gravity.CENTER);
+        button.setMinimumHeight(dp(48));
+        button.setBackground(Ui.ripple(host.context(), Theme.SURFACE_HIGH, 20f));
+        button.setPadding(dp(16), dp(10), dp(16), dp(10));
+        button.addView(Ui.text(host.context(), label, 13f, Theme.TEXT, true));
+        button.setClickable(true);
+        button.setFocusable(true);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.rightMargin = dp(8);
@@ -291,6 +378,8 @@ public final class LibraryScreen extends Screen {
                         public void onClick(MediaItem clicked, int position) {
                             if (clicked.isArtist()) {
                                 host.openArtist(clicked);
+                            } else if (clicked.isPodcast()) {
+                                host.openCollection(clicked);
                             } else if (clicked.isCollection()) {
                                 if (clicked.isLocalPlaylist()) {
                                     openPlaylist = clicked;
@@ -307,23 +396,73 @@ public final class LibraryScreen extends Screen {
 
                         @Override
                         public void onMore(View anchor, MediaItem clicked, int position) {
-                            if (clicked.isCollection()) {
-                                host.library().remove(Library.COLLECTIONS, clicked);
-                                host.showToast("Removed from saved collections");
-                                refresh();
-                            } else if (clicked.isArtist()) {
-                                host.library().remove(Library.ARTISTS, clicked);
-                                host.showToast("Removed from saved artists");
-                                refresh();
-                            }
+                            host.showTrackMenu(clicked);
                         }
 
                         @Override
                         public void onLongClick(MediaItem clicked, int position) {
-                            host.addToPlaylist(clicked);
+                            host.showTrackMenu(clicked);
                         }
                     }));
         }
+    }
+
+    private void showLocalPlaylistMenu(final MediaItem playlist) {
+        if (playlist == null || !playlist.isLocalPlaylist()) {
+            return;
+        }
+        String[] options = {"Open playlist", "Play all", "Delete playlist…"};
+        new AlertDialog.Builder(host.context())
+                .setTitle(playlist.title)
+                .setItems(options, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            openPlaylist = playlist;
+                            playlistTracks = host.library().playlistTracks(playlist.id);
+                            refresh();
+                        } else if (which == 1) {
+                            List<MediaItem> tracks = host.library().playlistTracks(playlist.id);
+                            if (tracks.isEmpty()) {
+                                host.showToast("This playlist is empty.");
+                            } else {
+                                host.play(tracks, 0);
+                            }
+                        } else {
+                            confirmDeletePlaylist(playlist);
+                        }
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showPlaylistTrackMenu(final MediaItem track, final int index) {
+        if (track == null || openPlaylist == null) {
+            return;
+        }
+        final MediaItem targetPlaylist = openPlaylist;
+        String[] options = {"Play", "Remove from " + targetPlaylist.title,
+                "More track actions…"};
+        new AlertDialog.Builder(host.context())
+                .setTitle(track.title)
+                .setItems(options, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            host.play(playlistTracks, index);
+                        } else if (which == 1) {
+                            host.library().removeFromPlaylist(targetPlaylist.id, track);
+                            playlistTracks = host.library().playlistTracks(targetPlaylist.id);
+                            refresh();
+                            host.showToast("Removed from " + targetPlaylist.title);
+                        } else {
+                            host.showTrackMenu(track);
+                        }
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void confirmDeletePlaylist(final MediaItem playlist) {

@@ -1,7 +1,7 @@
 # What the framework provides — and what each app must finish
 
 Soniq Base is a **backbone**. It always does the framework half of a feature and
-never pretends to do the app half. This page lists the eight capabilities that
+never pretends to do the app half. This page lists the ten capabilities that
 have a deliberately unfinished part, what the framework already handles, and the
 concrete checklist a hosting app must complete.
 
@@ -17,6 +17,8 @@ Read this before porting a new music app, and keep it in sync when you do.
 | [No lyrics vs instrumental](#6-no-lyrics-vs-instrumental) | Four-state result + cache | Provider answer (`MusicProvider.lyricsState`) |
 | [Resume where you left off](#7-resume-where-you-left-off) | Persistence, card, restore | Queue identity rules, deep links |
 | [Accessibility](#8-accessibility) | Labels, one-stop rows, contrast tokens | Screens not built by the framework, translations |
+| [Podcasts](#9-podcasts) | Kinds, tab, built-in RSS/Atom reader + direct feed subscribe, per-episode resume, skip controls, car `NODE_PODCASTS` | A required podcast discovery & search catalogue in `MusicProvider` |
+| [Mandatory automatic updates](#10-mandatory-automatic-updates) | GitHub Release checker, APK downloader, zero-dep `ContentProvider`, blocking UI + playback lock | Sign release APKs with one persistent key; ensure `soniq_update_github_repo` / `SoniqApp.updateRepository()` points at your repo |
 
 A short version of this list also lives in `AGENT.md`; this file is the long form
 with code pointers. Everything below is verified by JVM tests in
@@ -209,13 +211,90 @@ announced through `contentDescription` rather than colour alone.
   4.5:1 and large text at 3:1; the default palette is chosen for that.
 - **Large fonts.** `AdaptiveUi.scaledTextSize` caps growth at 1.6× so layouts
   do not break, but any custom row must still be checked at 200 % font scale.
-- **TalkBack pass.** Run through Home → Search → Library → Settings → Player →
-  Queue with TalkBack on before shipping; the framework's own labels are only
-  as good as the custom screens around them.
+- **TalkBack pass.** Run through Home → Search → Library → Podcasts → Settings
+  → Player → Queue with TalkBack on before shipping; the framework's own labels
+  are only as good as the custom screens around them.
 
 ---
 
-## Adding a ninth capability
+## 9. Podcasts
+
+**Framework:** podcast support is **required in every Soniq app**
+(`docs/REQUIRED-FEATURES.md` #20). Episodes, shows and subscriptions are
+first-class kinds: `MediaItem` ships `KIND_PODCAST` (browsable show) and
+`KIND_EPISODE` (playable) with `isPodcast()` / `isEpisode()` helpers and a
+publish `date` field; `MusicProvider` defines `FILTER_PODCASTS`, `podcasts()`,
+and `podcastSourceName()`. `PodcastFeed` (pure, JVM-tested) and
+`PodcastFeedClient` (`data/`) parse standard HTTPS RSS 2.0 and Atom 1.0 podcast
+feeds, power direct **"Add RSS feed"** subscriptions on `PodcastsScreen`, and
+act as an automatic fallback for `https://` feed shows and audio `<enclosure>`
+episodes. `CollectionSheet` renders a **"Play latest"** and **"Subscribe" /
+"Subscribed"** header on podcast shows; `EpisodeProgress` (`data/`) persists
+each episode's position and sticky played flag (`MIN_RESUME_MS` /
+`END_GUARD_MS`); `PlaybackService` resumes an episode on prepare, records every
+tick, marks it played at the end guard and on completion (including crossfade),
+and backs the ±15 s / ±30 s skip pills in `PlayerSheet`. Episodes never scrobble,
+never hit `lrclib.net` for song lyrics, and never seed music radio.
+`SoniqMediaBrowserService` exposes `NODE_PODCASTS` (in-progress episodes and
+subscribed shows) in the Android Auto / Wear tree and routes taps through
+`MediaSession.Callback.onPlayFromMediaId`.
+
+**App — required in every shipping app:**
+- **Supply a real podcast discovery & search catalogue in `MusicProvider`.**
+  Implement `podcasts()` for the Discover section, return `KIND_PODCAST` /
+  `KIND_EPISODE` items from `search(query, FILTER_PODCASTS)` and `browse(show)`,
+  and resolve episodes in `resolve()` (never return songs under
+  `FILTER_PODCASTS`). If your music backend has no podcasts of its own, pair a
+  public podcast directory with `PodcastFeedClient.shared()` and credit it via
+  `podcastSourceName()` — exactly as `examples/youtube-music` does with
+  `PublicPodcastsApi` (Apple's public iTunes Search + top-podcasts chart +
+  `PodcastFeedClient`).
+- **Optional car catalogue roots.** Local subscriptions and in-progress episodes
+  already appear under `NODE_PODCASTS`; override `providerChildren()` /
+  `browseProviderNode()` in a `SoniqMediaBrowserService` subclass if you also
+  want remote podcast charts in the car.
+- **Product decisions.** Per-show auto-download policy and whether episodes
+  also appear in the Home queue-level resume card (`ResumePoint`).
+
+---
+
+## 10. Mandatory automatic updates
+
+**Framework:** `data/AppUpdate` (pure, JVM-tested) handles SemVer + Soniq
+`-SNAPSHOT` comparison, GitHub slug extraction, ABI-aware `.apk` asset selection
+and ZIP/APK header checks; `data/AppUpdateClient` queries the app's GitHub
+`releases/latest` endpoint over HTTPS, persists any pending mandatory update in
+private `SharedPreferences` so toggling offline mode cannot bypass a discovered
+update, and streams the verified APK into `<cacheDir>/soniq_updates/`;
+`data/SoniqUpdateProvider` is a zero-dependency read-only `ContentProvider`
+(`${applicationId}.soniq.update`) declared in the library manifest alongside
+`REQUEST_INSTALL_PACKAGES`; `ui/screens/UpdateGateSheet` + `MusicActivity` +
+`PlaybackService.pauseForMandatoryUpdate()` halt active playback (preserving the
+saved queue and resume point), refuse background/widget/Auto/headset playback,
+auto-download the APK (asking first on cellular only when "Wi-Fi only" is on),
+walk Android 8+'s per-app "Install unknown apps" toggle if needed, and launch
+the system package installer. Root `build.gradle.kts` auto-detects `owner/repo`
+from `GITHUB_REPOSITORY` or `git remote get-url origin`.
+
+**App — the part the framework cannot do:**
+- **Sign every release with the same key.** Android's package installer refuses
+  an in-place upgrade if the new APK was signed with a different certificate
+  (such as an ephemeral runner's fresh `debug.keystore`). Configure
+  `SONIQ_KEYSTORE_BASE64`, `SONIQ_KEYSTORE_PASSWORD`, `SONIQ_KEY_ALIAS` and
+  `SONIQ_KEY_PASSWORD` in GitHub Actions secrets (see `ci/README.md`) — never
+  commit a binary `.keystore` to git.
+- **Verify your update repository.** Keep
+  `resValue("string", "soniq_update_github_repo", soniqGithubRepo)` in your app
+  module's `build.gradle.kts` (or set `com.soniq.base.UPDATE_GITHUB_REPO`
+  manifest `<meta-data>` / override `SoniqApp.updateRepository()`). Check
+  **Settings → About → Automatic updates** to confirm it displays your
+  `github.com/<owner>/<repo>` slug rather than "Not configured".
+- **Attach a signed `.apk` to every stable GitHub Release.** `ci/templates/release.yml`
+  does this automatically on `vX.Y.Z` tags.
+
+---
+
+## Adding an eleventh capability
 
 If a new shared capability needs an app half, add it here with the same three
 columns (framework ships / app must finish / code pointers) and a row in the

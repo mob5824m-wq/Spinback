@@ -30,6 +30,8 @@ public final class QueueSheet {
         this.root = new FrameLayout(host.context());
         root.setBackgroundColor(Theme.BG);
         root.setVisibility(View.GONE);
+        root.setClickable(true);
+        root.setFocusable(true);
 
         ScrollView scroll = new ScrollView(host.context());
         scroll.setVerticalScrollBarEnabled(false);

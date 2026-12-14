@@ -23,6 +23,7 @@ import com.soniq.base.data.ScrobbleQueue;
 import com.soniq.base.model.MediaItem;
 import com.soniq.base.playback.PlaybackQueue;
 import com.soniq.base.playback.PlaybackService;
+import com.soniq.base.ui.AdaptiveUi;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.NetworkImage;
 import com.soniq.base.ui.Theme;
@@ -54,14 +55,19 @@ public final class PlayerSheet {
     private final ImageView shuffleIcon;
     private final ImageView repeatIcon;
     private final ImageView likeIcon;
+    private ImageView lyricsActionIcon;
+    private TextView lyricsActionLabel;
     private final LyricsView lyricsView;
     private final LinearLayout lyricsPanel;
+    /** ±15s/±30s skip pills; visible only while an episode is loaded. */
+    private final LinearLayout skipRow;
     private final List<LyricLine> lyrics = new ArrayList<>();
     private final ExecutorService lyricsExecutor = Executors.newSingleThreadExecutor();
     private final LyricsRepository lyricsRepository;
 
     private boolean scrubbing;
     private boolean lyricsVisible;
+    private boolean lyricsSynced;
     private String lyricsKey = "";
     private int lyricsRequest;
     private Future<?> lyricsTask;
@@ -71,20 +77,25 @@ public final class PlayerSheet {
         this.host = host;
         this.lyricsRepository = new LyricsRepository();
         this.root = new FrameLayout(host.context());
-        root.setBackgroundColor(Theme.BG);
         root.setVisibility(View.GONE);
+        root.setClickable(true);
+        root.setFocusable(true);
 
+        // Opaque accent-over-BG blend so the underlying tab UI never bleeds through.
         GradientDrawable gradient = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Theme.withAlpha(Theme.ACCENT, 0x38), Theme.BG, Theme.BG});
+                new int[]{Theme.blendOverBg(Theme.ACCENT, 0x38), Theme.BG, Theme.BG});
         root.setBackground(gradient);
 
         scroll = new ScrollView(host.context());
+        scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout column = Ui.column(host.context());
+        final LinearLayout column = Ui.column(host.context());
         column.setGravity(Gravity.CENTER_HORIZONTAL);
-        column.setPadding(Ui.dp(host.context(), 24), Ui.dp(host.context(), 12),
-                Ui.dp(host.context(), 24), Ui.dp(host.context(), 32));
+        int initialSide = Ui.dp(host.context(),
+                AdaptiveUi.horizontalMargin(host.context()) + 24);
+        column.setPadding(initialSide, Ui.dp(host.context(), 12),
+                initialSide, Ui.dp(host.context(), 32));
         scroll.addView(column, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new FrameLayout.LayoutParams(
@@ -92,7 +103,7 @@ public final class PlayerSheet {
 
         LinearLayout topBar = Ui.row(host.context());
         topBar.addView(Ui.iconButton(host.context(), R.drawable.soniq_ic_close,
-                Theme.TEXT_DIM, 44, 22, "Close player", new Runnable() {
+                Theme.TEXT_DIM, 48, 22, "Close player", new Runnable() {
                     @Override
                     public void run() {
                         hide();
@@ -104,7 +115,7 @@ public final class PlayerSheet {
         topBar.addView(nowPlaying, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         topBar.addView(Ui.iconButton(host.context(), R.drawable.soniq_ic_more,
-                Theme.TEXT_DIM, 44, 20, "More track actions", new Runnable() {
+                Theme.TEXT_DIM, 48, 20, "More track actions", new Runnable() {
                     @Override
                     public void run() {
                         MediaItem item = service() == null ? null : service().current();
@@ -113,12 +124,16 @@ public final class PlayerSheet {
                         }
                     }
                 }));
-        column.addView(topBar);
+        column.addView(topBar, Ui.matchWrap());
 
         art = new NetworkImage(host.context());
         art.setRadiusDp(20f);
-        int artSize = Ui.dp(host.context(), 300);
-        LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(artSize, artSize);
+        android.util.DisplayMetrics metrics =
+                host.context().getResources().getDisplayMetrics();
+        int initialArt = computeArtSize(metrics.widthPixels - initialSide * 2,
+                metrics.heightPixels);
+        LinearLayout.LayoutParams artParams =
+                new LinearLayout.LayoutParams(initialArt, initialArt);
         artParams.topMargin = Ui.dp(host.context(), 8);
         artParams.bottomMargin = Ui.dp(host.context(), 20);
         column.addView(art, artParams);
@@ -126,14 +141,33 @@ public final class PlayerSheet {
             @Override
             public void onLayoutChange(View view, int left, int top, int right, int bottom,
                                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                int availableWidth = scroll.getWidth()
-                        - column.getPaddingLeft() - column.getPaddingRight();
-                int size = Math.max(1, Math.min(Ui.dp(host.context(), 300), availableWidth));
-                ViewGroup.LayoutParams params = art.getLayoutParams();
+                int side = Ui.dp(host.context(),
+                        AdaptiveUi.horizontalMargin(host.context()) + 24);
+                if (column.getPaddingLeft() != side || column.getPaddingRight() != side) {
+                    column.setPadding(side, column.getPaddingTop(),
+                            side, column.getPaddingBottom());
+                }
+                int innerWidth = (right - left) - root.getPaddingLeft()
+                        - root.getPaddingRight() - side * 2;
+                int innerHeight = (bottom - top) - root.getPaddingTop()
+                        - root.getPaddingBottom();
+                if (innerWidth <= 0 || innerHeight <= 0) {
+                    return;
+                }
+                final int size = computeArtSize(innerWidth, innerHeight);
+                final ViewGroup.LayoutParams params = art.getLayoutParams();
                 if (params.width != size || params.height != size) {
-                    params.width = size;
-                    params.height = size;
-                    art.setLayoutParams(params);
+                    art.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            ViewGroup.LayoutParams current = art.getLayoutParams();
+                            if (current.width != size || current.height != size) {
+                                current.width = size;
+                                current.height = size;
+                                art.setLayoutParams(current);
+                            }
+                        }
+                    });
                 }
             }
         });
@@ -143,7 +177,8 @@ public final class PlayerSheet {
         lyricBanner.setSingleLine(true);
         lyricBanner.setEllipsize(android.text.TextUtils.TruncateAt.END);
         lyricBanner.setPadding(0, 0, 0, Ui.dp(host.context(), 8));
-        column.addView(lyricBanner);
+        lyricBanner.setVisibility(View.GONE);
+        column.addView(lyricBanner, Ui.matchWrap());
 
         LinearLayout titleRow = Ui.row(host.context());
         LinearLayout titles = Ui.column(host.context());
@@ -169,6 +204,7 @@ public final class PlayerSheet {
                 Ui.dp(host.context(), 12), Ui.dp(host.context(), 12));
         likeIcon.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host.context(), 48),
                 Ui.dp(host.context(), 48)));
+        likeIcon.setBackground(Ui.ripple(host.context(), 0x00000000, 24f));
         likeIcon.setContentDescription("Like this song");
         likeIcon.setFocusable(true);
         likeIcon.setClickable(true);
@@ -182,7 +218,7 @@ public final class PlayerSheet {
             }
         });
         titleRow.addView(likeIcon);
-        column.addView(titleRow);
+        column.addView(titleRow, Ui.matchWrap());
 
         seekBar = new SeekBar(host.context());
         seekBar.setMax(1);
@@ -220,12 +256,14 @@ public final class PlayerSheet {
         durationLabel = Ui.text(host.context(), "0:00", 11f, Theme.TEXT_DIM, false);
         times.addView(positionLabel, Ui.weight(1f));
         times.addView(durationLabel);
-        column.addView(times);
+        column.addView(times, Ui.matchWrap());
 
         statusLabel = Ui.text(host.context(), "", 12f, Theme.ACCENT, false);
         statusLabel.setGravity(Gravity.CENTER);
+        statusLabel.setMaxLines(2);
+        statusLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         statusLabel.setPadding(0, Ui.dp(host.context(), 6), 0, 0);
-        column.addView(statusLabel);
+        column.addView(statusLabel, Ui.matchWrap());
 
         LinearLayout transport = Ui.row(host.context());
         transport.setGravity(Gravity.CENTER);
@@ -298,18 +336,46 @@ public final class PlayerSheet {
         transportScroll.setHorizontalScrollBarEnabled(false);
         transportScroll.setFillViewport(true);
         transportScroll.addView(transport, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(transportScroll, Ui.matchWrap());
+
+        // Podcast-style skip: only meaningful on episodes, so it hides itself.
+        skipRow = Ui.row(host.context());
+        skipRow.setGravity(Gravity.CENTER);
+        skipRow.setPadding(0, Ui.dp(host.context(), 6), 0, 0);
+        skipRow.addView(skipPill("−15s", "Skip back 15 seconds", new Runnable() {
+            @Override
+            public void run() {
+                PlaybackService service = service();
+                if (service != null) {
+                    service.skipBy(-PlaybackService.SKIP_BACK_MS);
+                }
+            }
+        }));
+        skipRow.addView(skipPill("+30s", "Skip forward 30 seconds", new Runnable() {
+            @Override
+            public void run() {
+                PlaybackService service = service();
+                if (service != null) {
+                    service.skipBy(PlaybackService.SKIP_FORWARD_MS);
+                }
+            }
+        }));
+        skipRow.setVisibility(View.GONE);
+        column.addView(skipRow, Ui.matchWrap());
 
         LinearLayout actions = Ui.row(host.context());
         actions.setGravity(Gravity.CENTER);
         actions.setPadding(0, Ui.dp(host.context(), 8), 0, Ui.dp(host.context(), 8));
-        actions.addView(action("Lyrics", R.drawable.soniq_ic_lyrics, new Runnable() {
+        LinearLayout lyricsAction = action("Lyrics", R.drawable.soniq_ic_lyrics, new Runnable() {
             @Override
             public void run() {
                 toggleLyrics();
             }
-        }));
+        });
+        lyricsActionIcon = (ImageView) lyricsAction.getChildAt(0);
+        lyricsActionLabel = (TextView) lyricsAction.getChildAt(1);
+        actions.addView(lyricsAction);
         actions.addView(action("Save", R.drawable.soniq_ic_download, new Runnable() {
             @Override
             public void run() {
@@ -338,7 +404,7 @@ public final class PlayerSheet {
         actionScroll.setHorizontalScrollBarEnabled(false);
         actionScroll.setFillViewport(true);
         actionScroll.addView(actions, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(actionScroll, Ui.matchWrap());
 
         lyricsPanel = Ui.column(host.context());
@@ -356,7 +422,17 @@ public final class PlayerSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host.context(), 260));
         lyricsParams.topMargin = Ui.dp(host.context(), 8);
         lyricsPanel.addView(lyricsView, lyricsParams);
-        column.addView(lyricsPanel);
+        column.addView(lyricsPanel, Ui.matchWrap());
+    }
+
+    private int computeArtSize(int availableWidth, int availableHeight) {
+        int max = Ui.dp(host.context(), 300);
+        int min = Ui.dp(host.context(), 140);
+        int widthCap = availableWidth > 0 ? availableWidth : max;
+        int heightCap = availableHeight > 0
+                ? Math.max(min, Math.round(availableHeight * 0.42f))
+                : max;
+        return Math.max(min, Math.min(max, Math.min(widthCap, heightCap)));
     }
 
     private ImageView transportIcon(int resource, int tint, String description,
@@ -384,11 +460,39 @@ public final class PlayerSheet {
         return image;
     }
 
+    /** Rounded text pill for the episode skip controls. */
+    private LinearLayout skipPill(String label, String description, final Runnable onClick) {
+        LinearLayout pill = Ui.row(host.context());
+        pill.setGravity(Gravity.CENTER);
+        pill.setBackground(Ui.ripple(host.context(), Theme.SURFACE_HIGH, 16f));
+        pill.setPadding(Ui.dp(host.context(), 18), Ui.dp(host.context(), 10),
+                Ui.dp(host.context(), 18), Ui.dp(host.context(), 10));
+        pill.setMinimumHeight(Ui.dp(host.context(), 48));
+        pill.setContentDescription(description);
+        pill.setClickable(true);
+        pill.setFocusable(true);
+        pill.addView(Ui.text(host.context(), label, 14f, Theme.TEXT, true));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = Ui.dp(host.context(), 4);
+        params.rightMargin = Ui.dp(host.context(), 4);
+        pill.setLayoutParams(params);
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                onClick.run();
+            }
+        });
+        return pill;
+    }
+
     private LinearLayout action(String label, int icon, final Runnable onClick) {
         LinearLayout button = Ui.column(host.context());
         button.setGravity(Gravity.CENTER);
-        button.setPadding(Ui.dp(host.context(), 12), Ui.dp(host.context(), 8),
-                Ui.dp(host.context(), 12), Ui.dp(host.context(), 8));
+        button.setPadding(Ui.dp(host.context(), 14), Ui.dp(host.context(), 8),
+                Ui.dp(host.context(), 14), Ui.dp(host.context(), 8));
+        button.setMinimumHeight(Ui.dp(host.context(), 48));
+        button.setMinimumWidth(Ui.dp(host.context(), 64));
         button.setBackground(Ui.ripple(host.context(), 0x00000000, 14f));
         button.setContentDescription(label);
         button.setClickable(true);
@@ -433,8 +537,20 @@ public final class PlayerSheet {
     public void toggleLyrics() {
         lyricsVisible = !lyricsVisible;
         lyricsPanel.setVisibility(lyricsVisible ? View.VISIBLE : View.GONE);
+        if (lyricsActionIcon != null) {
+            lyricsActionIcon.setColorFilter(lyricsVisible ? Theme.ACCENT : Theme.TEXT_DIM);
+        }
+        if (lyricsActionLabel != null) {
+            lyricsActionLabel.setTextColor(lyricsVisible ? Theme.ACCENT : Theme.TEXT_DIM);
+        }
         if (lyricsVisible) {
             updateLyrics(true);
+            scroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    scroll.smoothScrollTo(0, lyricsPanel.getTop());
+                }
+            });
         }
     }
 
@@ -454,9 +570,12 @@ public final class PlayerSheet {
             positionLabel.setText("0:00");
             durationLabel.setText("0:00");
             lyricBanner.setText("");
+            lyricBanner.setVisibility(View.GONE);
             statusLabel.setText("");
+            skipRow.setVisibility(View.GONE);
             return;
         }
+        skipRow.setVisibility(item.isEpisode() ? View.VISIBLE : View.GONE);
         if (!item.title.equals(title.getText().toString())) {
             title.setText(item.title);
         }
@@ -528,6 +647,9 @@ public final class PlayerSheet {
         if (!key.equals(lyricsKey)) {
             lyricsKey = key;
             lyrics.clear();
+            lyricsSynced = false;
+            lyricBanner.setText("");
+            lyricBanner.setVisibility(View.GONE);
             lyricsRequest++;
             if (lyricsCancellation != null) {
                 lyricsCancellation.cancel();
@@ -536,6 +658,10 @@ public final class PlayerSheet {
             if (lyricsTask != null) {
                 lyricsTask.cancel(true);
                 lyricsTask = null;
+            }
+            if (item.isEpisode()) {
+                lyricsView.setMessage("Podcast episode · lyrics apply to music tracks");
+                return;
             }
             lyricsView.setMessage("Looking for lyrics…");
             final int request = lyricsRequest;
@@ -563,20 +689,24 @@ public final class PlayerSheet {
                                 lyricsCancellation = null;
                             }
                             lyrics.clear();
+                            lyricsSynced = false;
                             if (result == null) {
                                 lyricsView.setMessage(host.context()
                                         .getString(R.string.soniq_lyrics_not_found));
                                 lyricBanner.setText("");
+                                lyricBanner.setVisibility(View.GONE);
                                 return;
                             }
                             if (result.hasLyrics()) {
                                 lyrics.addAll(result.lines);
-                                lyricsView.setLyrics(lyrics);
-                                if (!result.synced) {
-                                    // Plain lyrics: say so instead of faking a sync.
-                                    lyricsView.setMessage("Lyrics · not time-synced");
+                                lyricsSynced = result.synced;
+                                lyricsView.setLyrics(lyrics, result.synced);
+                                if (result.synced) {
+                                    updateLyricHighlight(service.getPosition());
+                                } else {
+                                    lyricBanner.setText("");
+                                    lyricBanner.setVisibility(View.GONE);
                                 }
-                                updateLyricHighlight(service.getPosition());
                                 return;
                             }
                             // The three "no lyrics" cases are deliberately distinct.
@@ -584,6 +714,7 @@ public final class PlayerSheet {
                                     ? host.context().getString(R.string.soniq_lyrics_instrumental)
                                     : result.message());
                             lyricBanner.setText("");
+                            lyricBanner.setVisibility(View.GONE);
                         }
                     });
                 }
@@ -610,12 +741,20 @@ public final class PlayerSheet {
     }
 
     private void updateLyricHighlight(int position) {
+        if (!lyricsSynced || lyrics.isEmpty()) {
+            lyricBanner.setText("");
+            lyricBanner.setVisibility(View.GONE);
+            return;
+        }
         int active = com.soniq.base.data.LyricsParser.activeIndex(lyrics, position);
         lyricsView.setActive(active);
-        if (active >= 0 && active < lyrics.size()) {
+        if (active >= 0 && active < lyrics.size()
+                && lyrics.get(active).text.length() > 0) {
             lyricBanner.setText(lyrics.get(active).text);
+            lyricBanner.setVisibility(View.VISIBLE);
         } else {
             lyricBanner.setText("");
+            lyricBanner.setVisibility(View.GONE);
         }
     }
 

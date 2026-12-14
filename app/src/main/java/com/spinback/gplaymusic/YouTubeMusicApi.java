@@ -269,20 +269,7 @@ public final class YouTubeMusicApi {
         if (videoId == null || videoId.length() < 8) {
             throw new IOException("Missing video id");
         }
-        List<InnerTubeClient.Client> order = new ArrayList<>();
-        InnerTubeClient.Client preferred =
-                InnerTubeClient.clientByKey(preferredClient());
-        if (preferred != null
-                && preferred != InnerTubeClient.WEB_REMIX
-                && preferred != InnerTubeClient.WEB
-                && !order.contains(preferred)) {
-            order.add(preferred);
-        }
-        for (InnerTubeClient.Client candidate : InnerTubeClient.PLAYER_ORDER) {
-            if (!order.contains(candidate)) {
-                order.add(candidate);
-            }
-        }
+        List<InnerTubeClient.Client> order = playerOrderFor(preferredClient());
 
         StringBuilder failures = new StringBuilder();
         IOException last = null;
@@ -303,6 +290,28 @@ public final class YouTubeMusicApi {
                 + " (" + failures.toString().trim() + "). If YouTube asks for sign-in, "
                 + "this app cannot bypass it.";
         throw last == null ? new IOException(message) : new IOException(message, last);
+    }
+
+    /**
+     * Player client attempt order for {@code /youtubei/v1/player}: an explicit
+     * playable override first (when configured), followed by
+     * {@link InnerTubeClient#PLAYER_ORDER} ({@code VISIONOS} → {@code IOS} → {@code ANDROID}).
+     */
+    static List<InnerTubeClient.Client> playerOrderFor(String preferredKey) {
+        List<InnerTubeClient.Client> order = new ArrayList<>();
+        InnerTubeClient.Client preferred = InnerTubeClient.clientByKey(preferredKey);
+        if (preferred != null
+                && preferred != InnerTubeClient.WEB_REMIX
+                && preferred != InnerTubeClient.WEB
+                && !order.contains(preferred)) {
+            order.add(preferred);
+        }
+        for (InnerTubeClient.Client candidate : InnerTubeClient.PLAYER_ORDER) {
+            if (!order.contains(candidate)) {
+                order.add(candidate);
+            }
+        }
+        return order;
     }
 
     private StreamSource resolveWith(InnerTubeClient.Client candidate, String videoId)
@@ -356,6 +365,7 @@ public final class YouTubeMusicApi {
                 }
                 String mime = format.optString("mimeType", "").toLowerCase(Locale.US);
                 int bitrate = format.optInt("averageBitrate", format.optInt("bitrate", 0));
+                JSONObject audioTrack = format.optJSONObject("audioTrack");
                 StreamCandidate candidate = new StreamCandidate();
                 candidate.url = url;
                 candidate.itag = format.optInt("itag", 0);
@@ -363,6 +373,8 @@ public final class YouTubeMusicApi {
                 candidate.mime = mime;
                 candidate.hls = false;
                 candidate.muxed = false;
+                candidate.defaultAudio = audioTrack == null
+                        || audioTrack.optBoolean("audioIsDefault", true);
                 if (mime.startsWith("audio/mp4") && (mime.contains("mp4a") || mime.contains("aac"))) {
                     aac.add(candidate);
                 } else if (mime.startsWith("audio/webm") && mime.contains("opus")) {
@@ -449,8 +461,18 @@ public final class YouTubeMusicApi {
         if (candidates == null || candidates.isEmpty()) {
             return null;
         }
-        StreamCandidate bestUnder = null;
+        List<StreamCandidate> pool = candidates;
+        List<StreamCandidate> defaults = new ArrayList<>();
         for (StreamCandidate candidate : candidates) {
+            if (candidate.defaultAudio) {
+                defaults.add(candidate);
+            }
+        }
+        if (!defaults.isEmpty()) {
+            pool = defaults;
+        }
+        StreamCandidate bestUnder = null;
+        for (StreamCandidate candidate : pool) {
             if (candidate.bitrate <= targetBitrate
                     && (bestUnder == null || candidate.bitrate > bestUnder.bitrate)) {
                 bestUnder = candidate;
@@ -459,8 +481,8 @@ public final class YouTubeMusicApi {
         if (bestUnder != null) {
             return bestUnder;
         }
-        StreamCandidate lowest = candidates.get(0);
-        for (StreamCandidate candidate : candidates) {
+        StreamCandidate lowest = pool.get(0);
+        for (StreamCandidate candidate : pool) {
             if (candidate.bitrate < lowest.bitrate) {
                 lowest = candidate;
             }
@@ -925,6 +947,7 @@ public final class YouTubeMusicApi {
         int itag;
         boolean hls;
         boolean muxed;
+        boolean defaultAudio = true;
     }
 
     /** Sorts tracks by title; used by offline and playlist views. */

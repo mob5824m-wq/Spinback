@@ -141,12 +141,31 @@ jobs:
             echo "mode=auto-bump" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Prepare persistent release signing key (for in-app auto-updates)
+        env:
+          KEYSTORE_B64: ${{ secrets.SONIQ_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SONIQ_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SONIQ_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SONIQ_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            keystore_file="$RUNNER_TEMP/soniq-release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$keystore_file"
+            echo "SONIQ_KEYSTORE_PATH=$keystore_file" >> "$GITHUB_ENV"
+            echo "SONIQ_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "SONIQ_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "SONIQ_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::notice title=Release signing::SONIQ_KEYSTORE_BASE64 / SONIQ_KEYSTORE_PASSWORD / SONIQ_KEY_ALIAS / SONIQ_KEY_PASSWORD secrets are not set; falling back to runner debug signing. Configure them so mandatory in-app automatic APK updates keep the same package signature across releases."
+          fi
+
       - name: Build app and library, run unit tests
         run: |
           set -o pipefail
           # AGP names the sources task sourceReleaseJar (source + variant + Jar).
           ./gradlew :soniq-base:assembleRelease :soniq-base:sourceReleaseJar \
-              :app:assembleRelease :soniq-base:testDebugUnitTest \
+              :app:assembleRelease :soniq-base:testDebugUnitTest :app:testDebugUnitTest \
               --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Check the derived version matches the tag
@@ -287,3 +306,7 @@ jobs:
             fi
           fi
           gh release view "$TAG" --json url -q .url
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/soniq-release.keystore"

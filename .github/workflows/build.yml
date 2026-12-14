@@ -44,7 +44,7 @@ jobs:
       - name: Run JVM unit tests
         run: |
           set -o pipefail
-          ./gradlew :soniq-base:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
+          ./gradlew :soniq-base:testDebugUnitTest :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       - name: Verify APK contents
         run: |

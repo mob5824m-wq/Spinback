@@ -35,7 +35,8 @@ public final class HomeScreen extends Screen {
 
     @Override
     protected void build(LinearLayout container) {
-        container.addView(Ui.text(host.context(), Theme.HOME_TITLE != null ? Theme.HOME_TITLE : greeting(), 28f, Theme.TEXT, true));
+        container.addView(Ui.text(host.context(),
+                Theme.HOME_TITLE != null ? Theme.HOME_TITLE : greeting(), 28f, Theme.TEXT, true));
         String tagline = host.provider().tagline();
         container.addView(Ui.text(host.context(),
                 tagline.length() > 0 ? tagline : host.provider().displayName(),
@@ -89,6 +90,12 @@ public final class HomeScreen extends Screen {
             @Override
             public void run() {
                 host.openLibrary();
+            }
+        }), chipParams());
+        chipRow.addView(new Chip(host.context(), Theme.PODCASTS_LABEL, new Runnable() {
+            @Override
+            public void run() {
+                host.openPodcasts();
             }
         }), chipParams());
         chipScroll.addView(chipRow);
@@ -169,9 +176,11 @@ public final class HomeScreen extends Screen {
                     public void run() {
                         loadingPicks = false;
                         picks.clear();
-                        for (MediaItem item : result) {
-                            if (!item.isBrowsable()) {
-                                picks.add(item);
+                        if (result != null) {
+                            for (MediaItem item : result) {
+                                if (item != null && !item.isBrowsable()) {
+                                    picks.add(item);
+                                }
                             }
                         }
                         if (picksContainer != null) {
@@ -246,7 +255,11 @@ public final class HomeScreen extends Screen {
      * or one 4 seconds into a song, is not offered.
      */
     private LinearLayout buildResumeCard() {
-        if (!host.settings().resumeEnabled() || host.service() == null) {
+        if (!host.settings().resumeEnabled()) {
+            return null;
+        }
+        PlaybackService activeService = host.service();
+        if (activeService != null && activeService.current() != null) {
             return null;
         }
         final ResumePoint point;
@@ -260,28 +273,29 @@ public final class HomeScreen extends Screen {
         }
         LinearLayout card = Ui.row(host.context());
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setMinimumHeight(dp(48));
         card.setBackground(Ui.ripple(host.context(), Theme.SURFACE_HIGH, 14f));
         card.setClickable(true);
         card.setFocusable(true);
 
         LinearLayout info = Ui.column(host.context());
+        info.setPadding(0, 0, dp(8), 0);
         info.addView(Ui.text(host.context(), "Continue listening", 11f, Theme.ACCENT, true));
-        info.addView(Ui.text(host.context(), point.title, 15f, Theme.TEXT, true));
-        info.addView(Ui.text(host.context(), point.summary(), 12f, Theme.TEXT_DIM, false));
+        TextView titleView = Ui.text(host.context(), point.title, 15f, Theme.TEXT, true);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(titleView);
+        info.addView(Ui.singleLine(
+                Ui.text(host.context(), point.summary(), 12f, Theme.TEXT_DIM, false)));
         card.addView(info, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(Ui.icon(host.context(), R.drawable.soniq_ic_play, Theme.TEXT, 26));
-        A11y.label(card, "Continue listening: " + point.title + ", " + point.summary());
+        A11y.singleAnnouncement(card,
+                "Continue listening: " + point.title + ", " + point.summary());
         card.setOnClickListener(new android.view.View.OnClickListener() {
             @Override
             public void onClick(android.view.View view) {
-                PlaybackService service = host.service();
-                if (service == null) {
-                    host.showToast("Playback is still starting…");
-                    return;
-                }
-                service.restoreQueue();
-                host.openPlayer();
+                host.restoreSession();
             }
         });
 

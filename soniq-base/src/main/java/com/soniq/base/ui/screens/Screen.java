@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
+import com.soniq.base.ui.AdaptiveUi;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.Ui;
 
@@ -30,10 +31,29 @@ public abstract class Screen {
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         content = Ui.column(context);
-        content.setPadding(Ui.dp(context, 16), Ui.dp(context, 12),
-                Ui.dp(context, 16), Ui.dp(context, 24));
+        updateContentPadding();
         scroll.addView(content, new ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (right - left != oldRight - oldLeft) {
+                    updateContentPadding();
+                }
+            }
+        });
+    }
+
+    private void updateContentPadding() {
+        Context context = host.context();
+        int side = Ui.dp(context, AdaptiveUi.horizontalMargin(context) + 16);
+        int top = Ui.dp(context, 12);
+        int bottom = Ui.dp(context, 24);
+        if (content.getPaddingLeft() != side || content.getPaddingRight() != side
+                || content.getPaddingTop() != top || content.getPaddingBottom() != bottom) {
+            content.setPadding(side, top, side, bottom);
+        }
     }
 
     public View view() {
@@ -44,6 +64,7 @@ public abstract class Screen {
         if (released || !host.isAlive()) {
             return;
         }
+        updateContentPadding();
         content.removeAllViews();
         build(content);
     }

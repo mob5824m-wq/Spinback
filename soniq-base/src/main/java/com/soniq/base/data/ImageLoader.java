@@ -111,7 +111,7 @@ public final class ImageLoader {
             options.inSampleSize = sample;
             options.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeByteArray(raw, 0, raw.length, options);
-        } catch (IOException | OutOfMemoryError ignored) {
+        } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
             return null;
         } finally {
             if (input != null) {

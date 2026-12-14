@@ -18,6 +18,17 @@
 -keep class com.spinback.gplaymusic.YouTubeMusicApi { *; }
 -keep class com.spinback.gplaymusic.InnerTubeClient { *; }
 -keep class com.spinback.gplaymusic.InnerTubeClient$Client { *; }
+-keep class com.spinback.gplaymusic.PublicPodcastsApi { *; }
+
+# Readable stack traces for the vendored framework, plus reflective enum / Parcelable hooks.
+-keepnames class com.soniq.base.** { *; }
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}
 
 # Framework entry points instantiated by the system from the manifest.
 -keep class com.soniq.base.SoniqApp { *; }
@@ -27,6 +38,7 @@
 -keep class com.soniq.base.playback.MediaButtonReceiver { *; }
 -keep class com.soniq.base.playback.SoniqWidgetProvider { *; }
 -keep class com.soniq.base.playback.SoniqMediaBrowserService { *; }
+-keep class com.soniq.base.data.SoniqUpdateProvider { *; }
 
 # The provider SPI: implementations are looked up through the interface,
 # so keep the interface and its constants intact.

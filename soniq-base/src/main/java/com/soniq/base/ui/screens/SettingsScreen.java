@@ -1,5 +1,6 @@
 package com.soniq.base.ui.screens;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.pm.PackageInfo;
@@ -12,20 +13,32 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.soniq.base.R;
+import com.soniq.base.SoniqApp;
+import com.soniq.base.data.AppUpdate;
 import com.soniq.base.data.ImageLoader;
 import com.soniq.base.data.ListenBrainzApi;
 import com.soniq.base.data.ScrobbleQueue;
 import com.soniq.base.data.Settings;
+import com.soniq.base.model.MediaItem;
+import com.soniq.base.ui.A11y;
 import com.soniq.base.ui.Host;
 import com.soniq.base.ui.Theme;
 import com.soniq.base.ui.Ui;
 
 import java.io.IOException;
+import java.util.List;
 
 /** Stream quality, notifications, sleep timer, EQ, ListenBrainz and about. */
 public final class SettingsScreen extends Screen {
+
+    private String cachedDownloadsSummary = "Checking storage…";
+    private int cachedDownloadsCount = -1;
+    private LinearLayout downloadsRowView;
+    private TextView downloadsSubtitleView;
+    private int downloadsLoadGeneration;
 
     public SettingsScreen(Host host) {
         super(host);
@@ -47,7 +60,7 @@ public final class SettingsScreen extends Screen {
                     }
                 }));
         container.addView(settingRow("Notifications",
-                "Allow the now-playing media notification",
+                notificationsSummary(),
                 new Runnable() {
                     @Override
                     public void run() {
@@ -189,13 +202,17 @@ public final class SettingsScreen extends Screen {
                 }));
 
         container.addView(Ui.sectionHeader(host.context(), "Storage"));
-        container.addView(settingRow("Downloaded music", downloadsSummary(),
+        downloadsRowView = settingRow("Downloaded music", cachedDownloadsSummary,
                 new Runnable() {
                     @Override
                     public void run() {
                         confirmDeleteDownloads();
                     }
-                }));
+                });
+        LinearLayout downloadsInfo = (LinearLayout) downloadsRowView.getChildAt(0);
+        downloadsSubtitleView = (TextView) downloadsInfo.getChildAt(1);
+        container.addView(downloadsRowView);
+        loadDownloadsSummaryAsync();
         container.addView(settingRow("Clear artwork cache",
                 "Removes decoded cover art from memory; playback is not interrupted",
                 new Runnable() {
@@ -208,6 +225,15 @@ public final class SettingsScreen extends Screen {
 
         container.addView(Ui.sectionHeader(host.context(), "About"));
         container.addView(settingRow("Version", versionName(), null));
+        container.addView(settingRow("Automatic updates", automaticUpdatesSummary(),
+                automaticUpdatesConfigured()
+                        ? new Runnable() {
+                            @Override
+                            public void run() {
+                                host.checkForUpdates(true);
+                            }
+                        }
+                        : null));
         container.addView(settingRow("Music source",
                 host.provider().id() + " · " + host.provider().displayName(), null));
         container.addView(settingRow("Framework",
@@ -221,6 +247,17 @@ public final class SettingsScreen extends Screen {
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(16), dp(28), dp(16), dp(8));
         container.addView(footer);
+    }
+
+    private String notificationsSummary() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            boolean granted = host.context().checkSelfPermission(
+                    Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+            return granted
+                    ? "Allowed · shows the now-playing media controls"
+                    : "Not allowed · tap to enable the media notification";
+        }
+        return "Allowed · shows the now-playing media controls";
     }
 
     private String describeSleepTimer() {
@@ -265,14 +302,39 @@ public final class SettingsScreen extends Screen {
         return count == 0 ? "No searches saved" : count + " saved · tap to clear";
     }
 
-    private String downloadsSummary() {
-        String size = host.downloads().totalLabel();
-        int count = host.downloads().all().size();
-        if (count == 0) {
-            return "No downloads · nothing taking up space";
-        }
-        return count + (count == 1 ? " song · " : " songs · ")
-                + (size.length() > 0 ? size : "unknown size");
+    private void loadDownloadsSummaryAsync() {
+        final int generation = ++downloadsLoadGeneration;
+        runIo(new Runnable() {
+            @Override
+            public void run() {
+                List<MediaItem> items = host.downloads().all();
+                final int count = items.size();
+                long bytes = 0L;
+                for (int i = 0; i < count; i++) {
+                    bytes += host.downloads().byteCount(items.get(i));
+                }
+                final String sizeLabel = com.soniq.base.data.Downloads.formatBytes(bytes);
+                final String summary = count == 0
+                        ? "No downloads · nothing taking up space"
+                        : count + (count == 1 ? " song · " : " songs · ")
+                                + (sizeLabel.length() > 0 ? sizeLabel : "unknown size");
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (generation != downloadsLoadGeneration) {
+                            return;
+                        }
+                        cachedDownloadsCount = count;
+                        cachedDownloadsSummary = summary;
+                        if (downloadsSubtitleView != null && downloadsRowView != null) {
+                            downloadsSubtitleView.setText(summary);
+                            A11y.singleAnnouncement(downloadsRowView,
+                                    "Downloaded music, " + summary);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void chooseCrossfade() {
@@ -305,7 +367,14 @@ public final class SettingsScreen extends Screen {
     private void chooseLibrarySort() {
         final int[] values = {Settings.SORT_RECENT, Settings.SORT_TITLE,
                 Settings.SORT_ARTIST, Settings.SORT_DURATION};
-        int current = host.settings().librarySort();
+        int savedSort = host.settings().librarySort();
+        int current = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == savedSort) {
+                current = i;
+                break;
+            }
+        }
         new AlertDialog.Builder(host.context())
                 .setTitle("Library order")
                 .setSingleChoiceItems(new String[]{
@@ -318,7 +387,6 @@ public final class SettingsScreen extends Screen {
                             public void onClick(DialogInterface dialog, int which) {
                                 host.settings().setLibrarySort(values[which]);
                                 dialog.dismiss();
-                                host.refreshCurrentScreen();
                                 refresh();
                             }
                         })
@@ -350,22 +418,40 @@ public final class SettingsScreen extends Screen {
     }
 
     private void confirmDeleteDownloads() {
-        final int count = host.downloads().all().size();
-        if (count == 0) {
+        if (cachedDownloadsCount == 0) {
             host.showToast("There are no downloads to remove.");
             return;
         }
+        if (cachedDownloadsCount < 0) {
+            host.showToast("Still checking downloaded files…");
+            return;
+        }
+        final int count = cachedDownloadsCount;
+        final String summary = cachedDownloadsSummary;
         new AlertDialog.Builder(host.context())
                 .setTitle("Remove " + count + " download" + (count == 1 ? "" : "s") + "?")
-                .setMessage("Frees " + downloadsSummary() + ". You can download them again "
+                .setMessage("Frees " + summary + ". You can download them again "
                         + "while online.")
                 .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        int removed = host.downloads().deleteAll();
-                        host.showToast(removed + " download" + (removed == 1 ? "" : "s")
-                                + " removed");
-                        refresh();
+                        runIo(new Runnable() {
+                            @Override
+                            public void run() {
+                                final int removed = host.downloads().deleteAll();
+                                post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        cachedDownloadsCount = 0;
+                                        cachedDownloadsSummary =
+                                                "No downloads · nothing taking up space";
+                                        host.showToast(removed + " download"
+                                                + (removed == 1 ? "" : "s") + " removed");
+                                        refresh();
+                                    }
+                                });
+                            }
+                        });
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -375,23 +461,31 @@ public final class SettingsScreen extends Screen {
     private LinearLayout settingRow(String title, String subtitle, final Runnable onClick) {
         LinearLayout row = Ui.row(host.context());
         row.setPadding(dp(8), dp(12), dp(8), dp(12));
-        row.setBackground(Ui.ripple(host.context(), Theme.SURFACE, 12f));
-        row.setClickable(onClick != null);
+        row.setMinimumHeight(dp(48));
+        LinearLayout info = Ui.column(host.context());
+        TextView titleView = Ui.text(host.context(), title, 14f, Theme.TEXT, true);
+        TextView subtitleView = Ui.text(host.context(), subtitle, 11f, Theme.TEXT_DIM, false);
+        info.addView(titleView);
+        info.addView(subtitleView);
+        row.addView(info, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (onClick != null) {
+            row.setBackground(Ui.ripple(host.context(), Theme.SURFACE, 12f));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.addView(Ui.icon(host.context(), R.drawable.soniq_ic_next, Theme.TEXT_FAINT, 16));
+            A11y.singleAnnouncement(row, title + ", " + subtitle);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
                     onClick.run();
                 }
             });
-        }
-        LinearLayout info = Ui.column(host.context());
-        info.addView(Ui.text(host.context(), title, 14f, Theme.TEXT, true));
-        info.addView(Ui.text(host.context(), subtitle, 11f, Theme.TEXT_DIM, false));
-        row.addView(info, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (onClick != null) {
-            row.addView(Ui.icon(host.context(), R.drawable.soniq_ic_next, Theme.TEXT_FAINT, 16));
+        } else {
+            row.setBackground(Ui.rounded(host.context(), Theme.SURFACE, 12f));
+            row.setClickable(false);
+            row.setFocusable(false);
+            A11y.mergeText(row, titleView, subtitleView);
         }
         return row;
     }
@@ -693,6 +787,23 @@ public final class SettingsScreen extends Screen {
         } catch (RuntimeException ignored) {
         }
         return "Soniq Base";
+    }
+
+    private boolean automaticUpdatesConfigured() {
+        String repo = SoniqApp.updateRepositoryOf(host.context());
+        return AppUpdate.latestReleaseApiUrl(repo).length() > 0;
+    }
+
+    private String automaticUpdatesSummary() {
+        String repo = SoniqApp.updateRepositoryOf(host.context());
+        String slug = AppUpdate.extractGithubSlug(repo);
+        if (slug.length() > 0) {
+            return "Mandatory · github.com/" + slug + " · tap to check now";
+        }
+        if (AppUpdate.latestReleaseApiUrl(repo).length() > 0) {
+            return "Mandatory · " + repo + " · tap to check now";
+        }
+        return "Not configured · set soniq_update_github_repo or SoniqApp.updateRepository()";
     }
 
     private String versionName() {

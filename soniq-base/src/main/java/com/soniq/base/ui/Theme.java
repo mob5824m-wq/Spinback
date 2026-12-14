@@ -31,6 +31,7 @@ public final class Theme {
     public static String HOME_LABEL = "Home";
     public static String SEARCH_LABEL = "Search";
     public static String LIBRARY_LABEL = "Library";
+    public static String PODCASTS_LABEL = "Podcasts";
     public static String HOME_TITLE = null;
 
     private Theme() {
@@ -54,12 +55,26 @@ public final class Theme {
         OUTLINE = 0xFF2C2C36; TEXT = 0xFFF5F5F7; TEXT_DIM = 0xFF9A9AA6;
         TEXT_FAINT = 0xFF6E6E7A; LIGHT_SYSTEM_BARS = false;
         HOME_LABEL = "Home"; SEARCH_LABEL = "Search"; LIBRARY_LABEL = "Library";
-        HOME_TITLE = null;
+        PODCASTS_LABEL = "Podcasts"; HOME_TITLE = null;
         customize(DEFAULT_ACCENT, DEFAULT_SECONDARY);
     }
 
     public static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    /**
+     * Composites {@code color} at {@code alpha} (0..255) over {@link #BG},
+     * returning a fully opaque {@code 0xFFRRGGBB} colour so full-screen overlay
+     * gradients never let the underlying tab screen bleed through.
+     */
+    public static int blendOverBg(int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        int inv = 255 - a;
+        int r = (((color >> 16) & 0xFF) * a + ((BG >> 16) & 0xFF) * inv) / 255;
+        int g = (((color >> 8) & 0xFF) * a + ((BG >> 8) & 0xFF) * inv) / 255;
+        int b = ((color & 0xFF) * a + (BG & 0xFF) * inv) / 255;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     /** {@code "m:ss"} / {@code "h:mm:ss"} for a duration in milliseconds. */
